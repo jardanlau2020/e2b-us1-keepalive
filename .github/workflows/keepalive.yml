@@ -1,0 +1,43 @@
+name: e2b us1 keepalive
+
+# 每 30 分钟一次：握手探测 + pause→resume 推窗口。
+# 窗口硬上限 1 小时（Hobby），所以 30 分钟两个机会，单次漏跑不会掉线。
+# 正常时静默；暂停自动恢复 / 沙箱被回收 才推 TG。
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "跳过「活着就早退」，强制走完整流程"
+        type: boolean
+        default: false
+      quiet:
+        description: "静默：成功也不推 TG"
+        type: boolean
+        default: false
+  schedule:
+    - cron: "*/30 * * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2b-us1-keepalive
+  cancel-in-progress: false
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      NODE_HOST: us1.2088x.com
+      NODE_PATH: /ws
+      E2B_SANDBOX_ID: ih0gio6gmu83rhcjzqc9o
+      E2B_API_KEY: ${{ secrets.E2B_API_KEY }}
+      TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+      TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+      FORCE: ${{ inputs.force }}
+      QUIET: ${{ inputs.quiet }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: keepalive
+        run: python3 keepalive.py

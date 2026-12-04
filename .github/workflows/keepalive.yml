@@ -1,8 +1,12 @@
 name: e2b us1 keepalive
 
-# 每 30 分钟一次：握手探测 + pause→resume 推窗口。
-# 窗口硬上限 1 小时（Hobby），所以 30 分钟两个机会，单次漏跑不会掉线。
-# 正常时静默；暂停自动恢复 / 沙箱被回收 才推 TG。
+# 手动兜底。2026-12-04 起保活由 Cloudflare Worker 接管：
+#   定时腿 = nc-keepalive Worker 的 */5 cron，UTC 分钟 %20==0 时（:00/:20/:40）
+#            调 e2b-us1-keepalive Worker 做 握手探测 + pause->resume
+#   重建腿 = e2b-us1-keepalive Worker 发现沙箱被回收时，用 envd API 新建沙箱并
+#            bootstrap xray + cloudflared，新 id 写回 KV
+# 本文件里的 GH schedule 已删掉：一是 GH 对这个仓的 cron 从不落地，二是留着会和
+# Worker 抢同一个沙箱的 pause/resume。需要应急重建时手动 dispatch 即可。
 on:
   workflow_dispatch:
     inputs:
@@ -14,8 +18,6 @@ on:
         description: "静默：成功也不推 TG"
         type: boolean
         default: false
-  schedule:
-    - cron: "*/30 * * * *"
 
 permissions:
   contents: read
@@ -31,7 +33,6 @@ jobs:
     env:
       NODE_HOST: us1.2088x.com
       NODE_PATH: /ws
-      E2B_SANDBOX_ID: ih0gio6gmu83rhcjzqc9o
       E2B_API_KEY: ${{ secrets.E2B_API_KEY }}
       TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
       TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
@@ -39,5 +40,11 @@ jobs:
       QUIET: ${{ inputs.quiet }}
     steps:
       - uses: actions/checkout@v4
+      - name: sandbox id 从 Worker 取（沙箱可能已被重建，id 会变）
+        run: |
+          SID=$(curl -s --max-time 20 https://e2b-us1-keepalive.jardanlau-e4b.workers.dev/health \
+                | python3 -c 'import sys,json;print(json.load(sys.stdin)["sandbox"])')
+          echo "worker says sandbox=$SID"
+          echo "E2B_SANDBOX_ID=$SID" >> "$GITHUB_ENV"
       - name: keepalive
         run: python3 keepalive.py
